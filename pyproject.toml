@@ -24,6 +24,7 @@ dependencies = [
 
 [project.scripts]
 scribe = "scribe.main:app"
+scribe-pick = "scribe.picker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["scribe"]
