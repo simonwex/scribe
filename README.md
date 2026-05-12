@@ -45,6 +45,22 @@ Models (~1.5 GB total) download automatically on first run.
 
 Go to **System Settings → Privacy & Security → Microphone** and enable access for your terminal app. Required to capture mic input.
 
+**5. Install the launcher**
+
+Run this from the repo directory to create a `~/bin/scribe` wrapper:
+
+```bash
+mkdir -p ~/bin
+printf '#!/bin/bash\nexec uv run --directory "%s" scribe-pick "$@"\n' "$(pwd)" > ~/bin/scribe
+chmod +x ~/bin/scribe
+```
+
+Make sure `~/bin` is on your `PATH` (add `export PATH="$HOME/bin:$PATH"` to your shell profile if needed). Then anywhere on your machine:
+
+```bash
+scribe
+```
+
 ---
 
 ## Capturing Teams / Zoom audio
@@ -69,18 +85,40 @@ For other apps (Slack, Meet, etc.) install [BlackHole](https://github.com/Existe
 
 ## Usage
 
-### List input devices
+### Start transcribing
 
 ```bash
-uv run scribe devices
+scribe
 ```
 
-### Live transcription
+Shows a live device picker — all input devices with real-time RMS metering so you can see which one has signal:
 
-Record and transcribe in real-time. Output appears every 10 seconds (one chunk).
+```
+  Select audio input device
+  ────────────────────────────────────────────────────────────
+▶ [ 5] Scribe (Yeti + Teams Audio)   (44100 Hz, 3 ch)  ███░░ -24 dB
+  [12] Yeti Stereo Microphone        (44100 Hz, 2 ch)  █░░░░ -42 dB
+  [14] Microsoft Teams Audio         (16000 Hz, 1 ch)  ░░░░░  ---
+  ────────────────────────────────────────────────────────────
+  ↑↓ navigate   Enter start   q quit
+```
+
+Press **Enter** to begin live transcription. Transcripts are saved automatically to `transcripts/` with a datetime + content-derived filename. Press **Ctrl-C** to stop.
+
+Any flags you pass are forwarded to the live session:
 
 ```bash
-uv run scribe live --device 9 --output transcripts/meeting.md
+scribe --no-diarize          # skip speaker labels (faster)
+scribe --speakers 2          # hint: number of speakers
+scribe --save-wav out.wav    # also save raw audio
+```
+
+### Live transcription (direct)
+
+Skip the picker and start directly with a known device index:
+
+```bash
+uv run scribe live --device 9
 ```
 
 Options:
@@ -88,12 +126,18 @@ Options:
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--device` / `-d` | required | Input device index |
-| `--output` / `-o` | `transcript.md` | Output markdown file |
+| `--output` / `-o` | auto | Output markdown file |
 | `--chunk` | `10` | Chunk size in seconds |
 | `--save-wav` | — | Also save raw WAV recording |
 | `--no-diarize` | off | Skip speaker labels (faster) |
 | `--speakers` | auto | Hint: number of speakers |
 | `--language` / `-l` | auto | Language code, e.g. `en` |
+
+### List input devices
+
+```bash
+uv run scribe devices
+```
 
 ### Record only
 
@@ -146,18 +190,26 @@ Re-running against an existing file appends with a `--- Resumed: timestamp` sepa
 
 ## Recommended workflow
 
-```bash
-# During the call — record to WAV (no processing lag)
-uv run scribe record --device 9 --output recording.wav
+**Live transcription** — just run `scribe`, pick your device, talk:
 
-# After the call — transcribe with full diarization + Claude summary
-uv run scribe transcribe recording.wav --claude --output transcripts/meeting.md
+```bash
+scribe
 ```
 
-Or go fully live:
+**Record now, transcribe later** — lower latency during the call, better diarization accuracy after:
 
 ```bash
-uv run scribe live --device 9 --save-wav recording.wav --output transcripts/meeting.md
+# During the call
+uv run scribe record --device 9 --output recording.wav
+
+# After the call — full diarization + Claude summary
+uv run scribe transcribe recording.wav --claude
+```
+
+**Live + save WAV** — transcribe in real-time and keep the raw audio:
+
+```bash
+scribe --save-wav recording.wav
 ```
 
 ---
