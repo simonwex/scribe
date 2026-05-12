@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -9,14 +10,45 @@ import numpy as np
 
 MODEL_ID = "mlx-community/whisper-large-v3-turbo"
 
-# RMS below this threshold = silence; skip to avoid Whisper hallucinations
-_SILENCE_RMS = 0.0005
+_SILENCE_RMS = 0.005
+
+_vad_model = None
+
+_HALLUCINATION_PATTERNS = [
+    re.compile(r'^[\s\.…!…]+$'),
+    re.compile(r'^(thank you\.?|thanks\.?|you\.?|okay\.?|ok\.?|hmm+\.?)\s*$', re.I),
+    re.compile(r'\b(\w+)(\s+\1){4,}'),
+]
 
 
 def _is_silence(audio: np.ndarray) -> bool:
     if audio.size == 0:
         return True
     return float(np.sqrt(np.mean(audio ** 2))) < _SILENCE_RMS
+
+
+def _get_vad():
+    global _vad_model
+    if _vad_model is None:
+        from silero_vad import load_silero_vad
+        _vad_model = load_silero_vad()
+    return _vad_model
+
+
+def _has_speech(audio: np.ndarray, threshold: float = 0.3) -> bool:
+    if audio.size == 0:
+        return False
+    import torch
+    from silero_vad import get_speech_timestamps
+    model = _get_vad()
+    tensor = torch.from_numpy(audio)
+    timestamps = get_speech_timestamps(tensor, model, sampling_rate=16000, threshold=threshold)
+    return len(timestamps) > 0
+
+
+def _is_hallucination(text: str) -> bool:
+    t = text.strip()
+    return any(p.search(t) for p in _HALLUCINATION_PATTERNS)
 
 
 @dataclass
@@ -47,6 +79,8 @@ def transcribe_chunk(
     """
     if _is_silence(audio):
         return []
+    if not _has_speech(audio):
+        return []
 
     import mlx_whisper
 
@@ -60,6 +94,9 @@ def transcribe_chunk(
 
     segments: list[Segment] = []
     for seg in result.get("segments", []):
+        text = seg["text"].strip()
+        if _is_hallucination(text):
+            continue
         words = [
             Word(
                 start=w["start"] + offset_seconds,
@@ -73,7 +110,7 @@ def transcribe_chunk(
             Segment(
                 start=seg["start"] + offset_seconds,
                 end=seg["end"] + offset_seconds,
-                text=seg["text"].strip(),
+                text=text,
                 words=words,
             )
         )
