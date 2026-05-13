@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import curses
 import math
 import os
@@ -13,6 +14,19 @@ from typing import Optional
 
 import numpy as np
 import sounddevice as sd
+
+_interrupted = False
+
+# Silence the sounddevice atexit traceback on KeyboardInterrupt.
+# atexit handlers run LIFO, so this runs before sounddevice's _exit_handler.
+def _quiet_stderr_on_interrupt() -> None:
+    if _interrupted:
+        try:
+            sys.stderr = open(os.devnull, "w")
+        except Exception:
+            pass
+
+atexit.register(_quiet_stderr_on_interrupt)
 
 from .audio import list_input_devices, DeviceInfo
 
@@ -218,7 +232,12 @@ def main() -> None:
         print("Usage: scribe [LIVE_OPTIONS...]\n\nShows a live device picker with RMS metering. Arrow keys to navigate, Enter to start, q to quit.\nAny options are forwarded to `scribe live`.")
         sys.exit(0)
 
-    result = curses.wrapper(lambda stdscr: _run_picker(stdscr, extra_args))
+    try:
+        result = curses.wrapper(lambda stdscr: _run_picker(stdscr, extra_args))
+    except KeyboardInterrupt:
+        global _interrupted
+        _interrupted = True
+        sys.exit(0)
 
     if result == -1:
         sys.exit(0)
